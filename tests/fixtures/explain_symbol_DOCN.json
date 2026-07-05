@@ -1,0 +1,24 @@
+{
+  "command": "codex explain-symbol",
+  "generated_at": "2026-07-05T14:00:05Z",
+  "symbol": "DOCN",
+  "ok": true,
+  "data_sources": {
+    "database": {"driver": "sqlite", "connected": true},
+    "stock_rating_snapshot": true,
+    "oneill_leader_snapshot": false,
+    "dashboard_snapshot": false
+  },
+  "appears_on": {"oneill_leaders": false, "watchlist": false},
+  "as_of_date": "2026-07-03",
+  "include_exclude": {
+    "status": "excluded",
+    "primary_reason": "Below 200-day moving average; fails Stage 2 trend gate"
+  },
+  "canslim_oneill": {"on": false, "ranked_leader": false},
+  "fundamentals": {"score": 9, "status": "weak", "strong": false, "emerging": false},
+  "driver": {"bucket": "none"},
+  "valuation": {"available": true, "missing_warning": false},
+  "data_quality": {"warnings": []},
+  "missing_data": []
+}

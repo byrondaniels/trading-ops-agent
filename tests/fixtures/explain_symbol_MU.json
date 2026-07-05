@@ -1,0 +1,25 @@
+{
+  "command": "codex explain-symbol",
+  "generated_at": "2026-07-05T14:00:00Z",
+  "symbol": "MU",
+  "ok": true,
+  "data_sources": {
+    "database": {"driver": "sqlite", "connected": true},
+    "stock_rating_snapshot": true,
+    "oneill_leader_snapshot": true,
+    "dashboard_snapshot": true
+  },
+  "appears_on": {"oneill_leaders": true, "watchlist": true},
+  "as_of_date": "2026-07-03",
+  "include_exclude": {
+    "status": "included",
+    "primary_reason": "Ranked O'Neill leader with strong fundamentals"
+  },
+  "canslim_oneill": {"on": true, "ranked_leader": true},
+  "fundamentals": {"score": 21, "status": "strong", "strong": true, "emerging": false},
+  "driver": {"bucket": "earnings", "label": "Earnings reaction", "detail": "Beat and raise"},
+  "earnings_reaction": {"detected": true},
+  "valuation": {"available": true, "missing_warning": false},
+  "data_quality": {"warnings": []},
+  "missing_data": []
+}

@@ -1,0 +1,21 @@
+{
+  "command": "codex data-gaps",
+  "generated_at": "2026-07-05T14:00:15Z",
+  "ok": true,
+  "scope": "canslim",
+  "database": {"driver": "sqlite", "connected": true},
+  "gaps": [
+    {
+      "type": "missing_valuation",
+      "severity": "warn",
+      "target": "NBIS",
+      "detail": "No trailing P/E available",
+      "classification": "recoverable",
+      "expected": false,
+      "recoverable": true,
+      "bug": false
+    }
+  ],
+  "fallback_data_usage": [],
+  "summary": {"count": 1, "fail": 0, "warn": 1, "expected": 0, "recoverable": 1, "bug": 0}
+}

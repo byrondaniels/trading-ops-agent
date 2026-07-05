@@ -1,0 +1,12 @@
+{
+  "command": "codex status",
+  "generated_at": "2026-07-05T14:00:10Z",
+  "ok": true,
+  "repo": {"branch": "main", "short_commit": "f2f7aeb1a2b3", "dirty": false},
+  "database": {"driver": "sqlite", "connected": true},
+  "last_evening_run": {"ran_at": "2026-07-04T21:05:00Z", "ok": true, "failed_steps": []},
+  "runner": {"active": false, "configured": true},
+  "dashboard": {"ok": true},
+  "known_failures": [],
+  "next_actions": []
+}
