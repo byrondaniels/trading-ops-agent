@@ -1,86 +1,109 @@
+<div align="center">
+
 # trading-ops-agent
 
-A Claude tool-using agent that answers operational questions about a trading
-system by calling its **read-only** structured-JSON diagnostic CLI. You ask a
-question in natural language; the agent decides which diagnostic commands to
-run, reads their JSON output, and answers — grounding every claim in what the
-tools actually returned.
+**A read-only Claude tool-using agent that answers operational questions about a trading system by driving its structured-JSON diagnostic CLI.**
 
-The agent can inspect, never operate. The tool registry exposes only
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-19%20passing-brightgreen.svg)](tests/)
+[![Claude API](https://img.shields.io/badge/Claude%20API-tool%20use-8A2BE2.svg)](https://docs.claude.com/)
+
+</div>
+
+---
+
+You ask a question in natural language; the agent decides which diagnostic
+commands to run, reads their JSON output, and answers — grounding every claim in
+what the tools actually returned.
+
+The agent can **inspect, never operate**. The tool registry exposes only
 read/diagnostic commands, so the agent cannot mutate trading state, publish
 dashboards, or deploy anything.
 
-## What it does
+## Worked example
 
-```
+The centerpiece: a real run of the agent loop. The model orients with a health
+check, drills into the specific symbol, and answers from the JSON the tools
+returned. (This transcript is produced by the mocked multi-step conversation in
+[`tests/test_agent.py`](tests/test_agent.py).)
+
+```console
 $ ops-agent ask "Why is symbol DOCN not on the watchlist?"
+```
 
+**Step 1 — orient with a system health check**
+
+```jsonc
 [tool call] status({})
 [tool result: ok]
-{ "ok": true, "database": {"connected": true}, "last_evening_run": {"ok": true}, ... }
-
-[assistant] System is healthy. Checking whether DOCN qualifies.
-
-[tool call] explain_symbol({"symbol": "DOCN"})
-[tool result: ok]
-{ "symbol": "DOCN", "include_exclude": {"status": "excluded",
-  "primary_reason": "Below 200-day moving average; fails Stage 2 trend gate"},
-  "canslim_oneill": {"on": false}, "fundamentals": {"score": 9, "status": "weak"}, ... }
-
-============================================================
-[answer]
-DOCN is not on the watchlist because it is excluded by the trend gate: the
-diagnostic reports include_exclude.status = "excluded" with primary_reason
-"Below 200-day moving average; fails Stage 2 trend gate", and
-canslim_oneill.on = false. Its fundamental score is 9 ("weak"). To be added it
-would need to reclaim its 200-day MA and improve fundamentals.
+{
+  "ok": true,
+  "database": { "connected": true },
+  "last_evening_run": { "ran_at": "2026-07-04T21:05:00Z", "ok": true },
+  "dashboard": { "ok": true },
+  "known_failures": []
+}
 ```
 
-(The transcript above is from the mocked test conversation in `tests/test_agent.py`.)
+**Step 2 — drill into the symbol**
+
+```jsonc
+[assistant] System is healthy. Checking whether DOCN qualifies.
+
+[tool call] explain_symbol({ "symbol": "DOCN" })
+[tool result: ok]
+{
+  "symbol": "DOCN",
+  "appears_on": { "oneill_leaders": false, "watchlist": false },
+  "include_exclude": {
+    "status": "excluded",
+    "primary_reason": "Below 200-day moving average; fails Stage 2 trend gate"
+  },
+  "canslim_oneill": { "on": false },
+  "fundamentals": { "score": 9, "status": "weak" }
+}
+```
+
+**Answer**
+
+> DOCN is not on the watchlist because it is excluded by the trend gate: the
+> diagnostic reports `include_exclude.status = "excluded"` with primary reason
+> *"Below 200-day moving average; fails Stage 2 trend gate,"* and
+> `canslim_oneill.on = false`. Its fundamental score is 9 (*"weak"*). To be
+> added it would need to reclaim its 200-day MA and improve fundamentals.
+
+Every claim points back to a field the tool returned — no guessing from scattered
+files.
 
 ## Architecture
 
-```
-   ops-agent ask "..."
-          │
-          ▼
-   ┌──────────────────────────────────────────────┐
-   │  agent.py — manual agentic loop                │
-   │                                                │
-   │  ┌──────────┐  tools + messages  ┌──────────┐  │
-   │  │  Claude  │◀───────────────────│  loop    │  │
-   │  │  (API)   │───tool_use────────▶│          │  │
-   │  └──────────┘                    └────┬─────┘  │
-   │                                       │        │
-   │            dispatch(name, input)      ▼        │
-   │                              ┌─────────────────┤
-   │                              │  registry.py    │
-   │                              │  ToolRegistry   │
-   │                              └────────┬────────┘
-   │                                       │ argv = prefix + subcommand
-   │                                       ▼
-   │                              ┌─────────────────┐
-   │                              │ subprocess →    │
-   │                              │ JSON CLI        │
-   │                              │ (weekend-trader │
-   │                              │  codex ...)     │
-   │                              └─────────────────┘
-   │  tool_result JSON fed back to Claude ─┘         │
-   └────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    U["ops-agent ask '...'"] --> L
+
+    subgraph loop["agent.py — manual agentic loop"]
+        L["loop"] -->|"tools + messages"| M["Claude (API)"]
+        M -->|"tool_use"| L
+        L -->|"dispatch(name, input)"| RG["registry.py<br/>ToolRegistry"]
+        RG -->|"argv = prefix + subcommand"| CLI["subprocess -> JSON CLI<br/>weekend-trader codex ..."]
+        CLI -->|"tool_result JSON"| L
+    end
 ```
 
-- **`registry.py`** — a generic, pluggable `ToolRegistry`. Each `Tool` is a thin
-  wrapper that maps a validated tool input to a CLI argument list; the registry
-  shells out (via a configurable runner) and returns parsed JSON. The loop
-  never runs a command that wasn't registered.
-- **`adapters/weekend_trader.py`** — the reference toolset. It registers the
-  seven read-only `weekend-trader codex` diagnostic commands with a
-  configurable command prefix.
-- **`agent.py`** — the loop itself, CLI-agnostic. It calls Claude with the
-  registry's tools, dispatches each `tool_use`, feeds results back, and stops
-  when Claude stops calling tools or the iteration guard trips.
-- **`transcript.py`** — records and renders every model turn, tool call, and
-  tool result.
+- **[`registry.py`](src/ops_agent/registry.py)** — a generic, pluggable
+  `ToolRegistry`. Each `Tool` is a thin wrapper that maps a validated tool input
+  to a CLI argument list; the registry shells out (via a configurable runner) and
+  returns parsed JSON. The loop never runs a command that wasn't registered.
+- **[`adapters/weekend_trader.py`](src/ops_agent/adapters/weekend_trader.py)** —
+  the reference toolset. It registers the seven read-only `weekend-trader codex`
+  diagnostic commands with a configurable command prefix.
+- **[`agent.py`](src/ops_agent/agent.py)** — the loop itself, CLI-agnostic. It
+  calls Claude with the registry's tools, dispatches each `tool_use`, feeds
+  results back, and stops when Claude stops calling tools or the iteration guard
+  trips.
+- **[`transcript.py`](src/ops_agent/transcript.py)** — records and renders every
+  model turn, tool call, and tool result.
 
 ## Quickstart
 
@@ -137,7 +160,7 @@ def build_registry():
         name="get_health",
         description="Return service health as JSON. Call first to orient.",
         input_schema={"type": "object", "properties": {}, "additionalProperties": False},
-        argv_builder=lambda _in: ["health", "--json"],   # → my-cli diagnostics health --json
+        argv_builder=lambda _in: ["health", "--json"],   # -> my-cli diagnostics health --json
     ))
     reg.register(Tool(
         name="explain_entity",
@@ -155,8 +178,8 @@ result = run_agent("why is entity 42 unhealthy?", build_registry())
 print(result.answer)
 ```
 
-Each tool needs a name, a description (tell Claude *when* to use it, not just
-what it does), a JSON input schema, and an `argv_builder` mapping input to CLI
+Each tool needs a name, a description (tell Claude *when* to use it, not just what
+it does), a JSON input schema, and an `argv_builder` mapping input to CLI
 arguments. Anything that emits JSON on stdout works.
 
 ## Safety
@@ -171,8 +194,8 @@ prompt alone:
   `diagnose-*`, `explain-*`, `data-gaps`, and `eval-screener` all inspect
   persisted state and emit JSON. No `publish-dashboard`, `run-job`, or deploy
   command is registered, so none can be called.
-- **Iteration cap.** `--max-iterations` (default 8) bounds the tool-call budget;
-  a model that never stops calling tools is cut off with a clear message rather
+- **Iteration cap.** `--max-iterations` (default 8) bounds the tool-call budget; a
+  model that never stops calling tools is cut off with a clear message rather
   than looping forever.
 - **Tool errors are handled, not fatal.** A non-zero exit, timeout, missing
   binary, or non-JSON output becomes a `tool_result` with `is_error: true` fed
@@ -192,23 +215,24 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Two suites, both offline (no API key, no production CLI):
+Two suites (19 tests), both offline — no API key, no production CLI:
 
-- **`test_registry.py`** — tool registration, Anthropic schema shape, argv
-  construction for each command, and the real subprocess runner exercised
-  against a tiny Python program (JSON stdout, non-zero exit, non-JSON output,
-  missing binary).
-- **`test_agent.py`** — the loop driven by a fully mocked, scripted Anthropic
-  client through single- and multi-step tool-use conversations, plus tool-error
-  handling (error fed back, not raised) and the max-iterations guard.
+- **[`test_registry.py`](tests/test_registry.py)** — tool registration, Anthropic
+  schema shape, argv construction for each command, and the real subprocess
+  runner exercised against a tiny Python program (JSON stdout, non-zero exit,
+  non-JSON output, missing binary).
+- **[`test_agent.py`](tests/test_agent.py)** — the loop driven by a fully mocked,
+  scripted Anthropic client through single- and multi-step tool-use
+  conversations, plus tool-error handling (error fed back, not raised) and the
+  max-iterations guard.
 
-Fixtures under `tests/fixtures/` are canned JSON authored to match the shapes
-`weekend-trader codex` emits (studied from its source); the tests never invoke
-the real CLI against production state.
+Fixtures under [`tests/fixtures/`](tests/fixtures/) are canned JSON authored to
+match the shapes `weekend-trader codex` emits; the tests never invoke the real
+CLI against production state.
 
 ## Layout
 
-```
+```text
 src/ops_agent/
   registry.py                pluggable Tool/ToolRegistry + subprocess runner
   agent.py                   the manual agentic loop + system prompt
@@ -221,3 +245,7 @@ tests/
   test_agent.py
   fixtures/                  canned codex JSON responses
 ```
+
+## License
+
+[MIT](LICENSE)
